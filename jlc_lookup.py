@@ -31,8 +31,8 @@ Fetch: for each LCSC number, into DIR (default ./lcsc):
     DIR/lcsc.3dshapes/*.wrl, .step  its 3D model
     DIR/lcsc.kicad_sym              its symbol
     DIR/parts/C<n>.json             JLCPCB's catalog data for the part (stock, prices, attributes, datasheet links)
-    DIR/datasheets/C<n>_<model>.pdf the datasheet, where LCSC or the maker hands out a PDF (LCSC often serves a page
-                                    instead: then the links are in the .json, and the run says so)
+    DIR/datasheets/C<n>_<model>.pdf the datasheet: JLCPCB's own copy (its file store), else LCSC's or the maker's
+                                    link where it gives a PDF (when none does, the links are in the .json)
     DIR/index.json                  LCSC number -> footprint, 3D model and symbol names, datasheet file
 The footprint, model and symbol come from EasyEDA's API through easyeda2kicad (pip install easyeda2kicad); it is
 looked for at $EASYEDA2KICAD, on PATH, then in .toolchain/py/bin/ in the current directory or any above it. EasyEDA
@@ -59,6 +59,7 @@ import urllib.request
 URL = "https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList"
 DETAIL_URL = "https://cart.jlcpcb.com/shoppingCart/smtGood/getComponentDetail?componentCode="
 UA = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+JLC_FILE_URL = "https://jlcpcb.com/api/file/downloadByFileSystemAccessId/"   # + a part's dataManualFileAccessId
 IDLE_URL = ("https://jlcpcb.com/api/overseas-smt-component-order-platform/v1/overseasSmtComponentOrder/smtIdleOrderWeb/"
             "selectSmtIdlePublishStock")
 
@@ -275,8 +276,9 @@ def fetch(codes, out, force=False):
     for code in codes:
         code = code.upper()
         have = index.get(code, {})
-        if have.get("footprint") and not force:
-            print(f"{code:>10} already fetched: {have.get('footprint')}")
+        need_cad = force or not have.get("footprint")
+        if not need_cad and have.get("datasheet") and not force:
+            print(f"{code:>10} already fetched: {have.get('footprint')}, {have.get('datasheet')}")
             continue
         item = detail(code)
         entry = dict(have)
@@ -285,14 +287,18 @@ def fetch(codes, out, force=False):
                 json.dump(item, f, indent=1, sort_keys=True)
             entry["model"] = item.get("componentModelEn")
             ds = os.path.join(out, "datasheets", f"{code}_{re.sub(r'[^A-Za-z0-9.+-]', '_', entry['model'] or '')}.pdf")
-            links = [u for u in (item.get("dataManualUrl"), item.get("dataManualOfficialLink")) if u]
+            # JLCPCB's own copy first (its file store hands out the PDF; LCSC's page usually doesn't)
+            fid = item.get("dataManualFileAccessId")
+            links = [u for u in ((JLC_FILE_URL + str(fid)) if fid else None, item.get("dataManualUrl"),
+                                 item.get("dataManualOfficialLink")) if u]
             if any(download_pdf(u, ds) for u in links):
                 entry["datasheet"] = os.path.relpath(ds, out)
+                entry.pop("datasheet_links", None)
             else:
                 entry["datasheet_links"] = links
         else:
             print(f"{code:>10} not in JLCPCB's catalog")
-        if tool:
+        if tool and need_cad:
             for attempt in range(5):
                 p = subprocess.run([tool, "--lcsc_id", code, "--full", "--output", os.path.join(out, "lcsc"),
                                     "--overwrite"], capture_output=True, text=True, cwd=out)
