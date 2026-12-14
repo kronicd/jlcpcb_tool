@@ -57,6 +57,12 @@ lookup table:
    number.
 2. It finds the rotation (0, 90, 180 or 270°) and the origin shift that put LCSC's pads onto yours.
 
+Pads are paired by pin name where both libraries name the pins. The names come from your schematic (through
+kicad-cli's netlist) and from LCSC's symbol. Libraries don't always number a part's pins alike: KiCad's LEDs have the
+cathode on pad 1, LCSC's the anode. Pairing by pad number alone would turn such a part round. The output says, for
+each part, whether it was paired by pin name, by pad number with the names agreeing, or by pad number with no names
+to compare.
+
 Usage:
 
     python3 jlc_lookup.py --fetch --bom myboard/bom.csv --out lcsc     # LCSC's footprints first

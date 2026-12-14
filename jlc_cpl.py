@@ -15,7 +15,9 @@ import csv
 import json
 import math
 import os
+import re
 import statistics
+import subprocess
 import sys
 
 import pcbnew
@@ -38,6 +40,70 @@ def pads(fp, numbered):
 def rot(p, deg):
     a = math.radians(deg)
     return (p[0] * math.cos(a) - p[1] * math.sin(a), p[0] * math.sin(a) + p[1] * math.cos(a))
+
+
+def norm(name, number=""):
+    n = re.sub(r"[~{}\s]", "", name or "").upper()
+    if number and n.endswith("_" + number.upper()):
+        n = n[:-len(number) - 1]               # (kicad-cli's netlist writes "K_1": the name, then the number)
+    return {"CATHODE": "K", "ANODE": "A", "+": "K", "-": "A"}.get(n, n)
+
+
+def our_pin_names(d, name):
+    """ref -> {pad number: pin name}, from the schematic's netlist"""
+    cli = os.environ.get("KICAD_CLI") or next((c for c in ("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli",
+                                                           "/usr/bin/kicad-cli") if os.path.exists(c)), "kicad-cli")
+    sch, out = os.path.join(d, name + ".kicad_sch"), os.path.join(d, ".jlc_cpl.net")
+    names = {}
+    if not os.path.exists(sch):
+        return names
+    subprocess.run([cli, "sch", "export", "netlist", "-o", out, sch], capture_output=True)
+    if os.path.exists(out):
+        for ref, pin, fn in re.findall(r'\(node\s+\(ref "([^"]+)"\)\s+\(pin "([^"]+)"\)\s+\(pinfunction "([^"]*)"\)',
+                                       open(out).read()):
+            names.setdefault(ref, {})[pin] = norm(fn, pin)
+        os.remove(out)
+    return names
+
+
+def lcsc_pin_names(lib, symbol):
+    """{pad number: pin name} for an LCSC symbol in lcsc.kicad_sym"""
+    path = os.path.join(lib, "lcsc.kicad_sym")
+    if not symbol or not os.path.exists(path):
+        return {}
+    t = open(path).read()
+    i = t.find(f'(symbol "{symbol.replace("/", "_")}"')
+    if i < 0:
+        return {}
+    indent = t[t.rfind("\n", 0, i) + 1:i]          # (the next symbol at the same depth ends this one)
+    j = t.find("\n" + indent + "(symbol ", i + 1)
+    seg = t[i:j if j > 0 else len(t)]
+    return {num: norm(nm) for nm, num in re.findall(r'\(pin \w+ \w+.*?\(name "([^"]*)".*?\(number "([^"]+)"', seg, re.S)}
+
+
+def renumber_by_name(o, e, ours, theirs):
+    """LCSC's pads renumbered to ours wherever the two pin names agree (None if that can't be done cleanly)"""
+    if not ours or not theirs:
+        return None
+    on = {}
+    for num, nm in ours.items():
+        if nm and nm not in ("NC", "DNC", "~"):
+            on.setdefault(nm, []).append(num)
+    tn = {}
+    for num, nm in theirs.items():
+        if nm and nm not in ("NC", "DNC", "~"):
+            tn.setdefault(nm, []).append(num)
+    common = [n for n in on if n in tn and len(on[n]) == 1 and len(tn[n]) == 1]
+    if len(common) < 2:
+        return None
+    moved = {tn[n][0]: on[n][0] for n in common}
+    if all(a == b for a, b in moved.items()):
+        return "same"                              # (named alike and numbered alike: the numbers can be trusted)
+    out = {}
+    for num, xy in e.items():
+        if num in moved:
+            out[moved[num]] = xy
+    return out
 
 
 def by_number(o, e):
@@ -77,6 +143,7 @@ def main():
     lib = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else "lcsc")
     index = json.load(open(os.path.join(lib, "index.json")))
     board = pcbnew.LoadBoard(os.path.join(d, name + ".kicad_pcb"))
+    ours = our_pin_names(d, name)
     out_path = os.path.join(d, "jlc_cpl.json")
     old = json.load(open(out_path)) if os.path.exists(out_path) else {}
     result = {"_about": old.get("_about", "JLCPCB's placement corrections per KiCad footprint: tools/jlc_cpl.py")}
@@ -100,7 +167,13 @@ def main():
             f = pcbnew.FOOTPRINT(f0)
             f.SetOrientationDegrees(0)
             fp_name = str(f0.GetFPID().GetLibItemName())
-            hit, how = by_number(pads(f, True), pads(e, True)), "by pad number"
+            po, pe = pads(f, True), pads(e, True)
+            renamed = renumber_by_name(po, pe, ours.get(ref, {}), lcsc_pin_names(lib, index[code].get("symbol")))
+            if isinstance(renamed, dict):
+                hit, how = by_number(po, renamed), "by pin name (the libraries number the pins differently)"
+            else:
+                hit = by_number(po, pe)
+                how = "by pad number, pin names agree" if renamed == "same" else "by pad number (no pin names to compare)"
             if hit is None:
                 hit, how = by_layout(pads(f, False), pads(e, False)), "by pad layout (numbered differently)"
             if hit is None:
