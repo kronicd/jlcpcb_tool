@@ -86,4 +86,15 @@ If two footprints number their pads differently (a 4-pad button against a 2-pad 
 layout instead, and the output says so. A part that matches neither way is reported rather than corrected: check it
 by hand. It usually means a wrong LCSC number, or a mirrored or wrong footprint.
 
+Why this works:
+- **Positions:** [JLCPCB's CPL specification](https://jlcpcb.com/help/article/pick-place-file-for-pcb-assembly)
+  defines Mid X / Mid Y as the part's centroid, not the footprint's origin. LCSC's footprints have their origin at the
+  centre of their pads, to within about 0.15 mm, so the shift from our origin to theirs is the shift to that centroid.
+  For a USB-C or ESP32 module, KiCad's origin sits 1.5–3.8 mm from the pad centre.
+- **Rotations:** they're anticlockwise, with JLCPCB's own footprint at 0°. That's the same convention as
+  [JITX's JLCPCB export](https://docs.jitx.com/en/latest/_modules/jitxlib/jlcpcb/export/orientation.html), which
+  measures corrections the same way. The measured results also match the long-used community tables, for example
+  [kicad_jlcpcba's rotations.cf](https://github.com/essele/kicad_jlcpcba/blob/master/rotations.cf): SOT-23 180°,
+  SOIC-8 / TSSOP / MSOP 270°. Those tables tell a 90° correction from a 270° one, so they confirm the sign.
+
 Still look at JLCPCB's assembly preview before ordering.
