@@ -90,7 +90,9 @@ def norm(name, number=""):
     n = re.sub(r"[~{}\s]", "", name or "").upper()
     if number and n.endswith("_" + number.upper()):
         n = n[:-len(number) - 1]               # (kicad-cli's netlist writes "K_1": the name, then the number)
-    return {"CATHODE": "K", "ANODE": "A", "+": "K", "-": "A"}.get(n, n)
+    # (+ is the anode and - the cathode, as on any polarised part: it was the other way round until 2026-12-16, which turned
+    # a SOD-123 Schottky, LCSC C8598, half round: its pad 1 is named "-" and carries the silkscreen's cathode bar)
+    return {"CATHODE": "K", "ANODE": "A", "+": "A", "-": "K"}.get(n, n)
 
 
 def symmetric(points, tol=0.3):

@@ -71,7 +71,8 @@ LCSC number, and finds the rotation (0, 90, 180 or 270°) and origin shift that 
 paired in this order:
 1. **By pin name**, where both sides name the pins. Ours come from the schematic (through kicad-cli's netlist), LCSC's
    from its symbol (`lcsc/lcsc.kicad_sym`). Libraries don't always number a part's pins alike: KiCad's LEDs have the
-   cathode on pad 1, LCSC's the anode, and pairing by pad number would turn such a part round.
+   cathode on pad 1, LCSC's the anode, and pairing by pad number would turn such a part round. `+` and `-` mean anode and
+   cathode.
 2. **By pad number.** Pad sizes differ between libraries, so pads within 0.5 mm count as matching.
 3. **By pad layout**, for footprints numbered differently (a 4-pad button against a 2-pad one, a USB-C's paired pads).
 

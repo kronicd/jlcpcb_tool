@@ -61,6 +61,8 @@ class PinNames(unittest.TestCase):
     def test_norm(self):
         self.assertEqual(cpl.norm("K_1", "1"), "K")
         self.assertEqual(cpl.norm("CATHODE"), "K")
+        self.assertEqual(cpl.norm("-"), "K")            # (- is the cathode, + the anode)
+        self.assertEqual(cpl.norm("+"), "A")
         self.assertEqual(cpl.norm("~{RESET}"), "RESET")
 
     def test_led_numbered_differently(self):
@@ -68,6 +70,17 @@ class PinNames(unittest.TestCase):
         r, _, _ = cpl.by_number(LED_KICAD, LED_LCSC)
         self.assertEqual(r, 180)                        # (the trap)
         fix, how, warn = cpl.match(LED_KICAD, LED_LCSC, {"1": "K", "2": "A"}, {"1": "A", "2": "K"})
+        self.assertEqual(fix[0], 0)
+        self.assertIn("pin name", how)
+        self.assertEqual(warn, [])
+
+    def test_diode_signed_pins(self):
+        """C8598 (SOD-123 Schottky): LCSC's symbol names pad 1 "-" and its silkscreen bar, the cathode, is there too; KiCad's
+        D_SOD-123 has K on pad 1, on the left as well: it goes as it is (it was turned 180 when + was taken for K)"""
+        d_kicad = {"1": [(-1.65, 0)], "2": [(1.65, 0)]}
+        d_lcsc = {"1": [(-1.70, 0)], "2": [(1.70, 0)]}
+        fix, how, warn = cpl.match(d_kicad, d_lcsc, {"1": "K", "2": "A"},
+                                   {"1": cpl.norm("-"), "2": cpl.norm("+")})
         self.assertEqual(fix[0], 0)
         self.assertIn("pin name", how)
         self.assertEqual(warn, [])
